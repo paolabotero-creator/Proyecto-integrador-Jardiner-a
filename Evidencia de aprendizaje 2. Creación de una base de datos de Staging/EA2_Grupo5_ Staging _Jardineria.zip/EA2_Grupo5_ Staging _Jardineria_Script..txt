@@ -1,0 +1,275 @@
+
+-- SCRIPT DE CREACIÓN Y CARGA DE LA BASE DE DATOS STAGING
+
+
+-- 1. Creación de la base de datos Staging
+DROP DATABASE IF EXISTS jardineria_staging;
+CREATE DATABASE jardineria_staging;
+USE jardineria_staging;
+
+-- 2. Creación de Tablas (Aplicando Reglas de Staging: Sin FKs físicas, tipos compatibles y columna de auditoría)
+
+CREATE TABLE stg_oficina (
+  ID_oficina INT PRIMARY KEY, 
+  descripcion VARCHAR(10) NOT NULL,
+  ciudad VARCHAR(30) NOT NULL,
+  pais VARCHAR(50) NOT NULL,
+  region VARCHAR(50) DEFAULT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_empleado (
+  ID_empleado INT PRIMARY KEY,
+  nombre_completo VARCHAR(150) NOT NULL,
+  puesto VARCHAR(50) DEFAULT NULL,
+  ID_oficina INT NOT NULL,
+  ID_jefe INT DEFAULT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_categoria_producto (
+  Id_Categoria INT PRIMARY KEY,
+  desc_categoria VARCHAR(50) NOT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Nota: Se excluyen datos sensibles (teléfonos, faxes, direcciones exactas) cumpliendo con la Ley 1581 de 2012
+CREATE TABLE stg_cliente (
+  ID_cliente INT PRIMARY KEY,
+  nombre_cliente VARCHAR(50) NOT NULL,
+  ciudad VARCHAR(50) NOT NULL,
+  pais VARCHAR(50) DEFAULT NULL,
+  limite_credito NUMERIC(15,2) DEFAULT NULL,
+  ID_empleado_rep_ventas INT DEFAULT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_producto (
+  ID_producto VARCHAR(15) PRIMARY KEY,
+  nombre VARCHAR(70) NOT NULL,
+  Id_Categoria INT NOT NULL,
+  cantidad_en_stock SMALLINT NOT NULL,
+  precio_venta NUMERIC(15,2) NOT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_pedido (
+  ID_pedido INT PRIMARY KEY,
+  fecha_pedido DATE NOT NULL,
+  fecha_esperada DATE NOT NULL,
+  fecha_entrega DATE DEFAULT NULL,
+  estado VARCHAR(15) NOT NULL,
+  ID_cliente INT NOT NULL,
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_detalle_pedido (
+  ID_pedido INT NOT NULL,
+  ID_producto VARCHAR(15) NOT NULL,
+  cantidad INT NOT NULL,
+  precio_unidad NUMERIC(15,2) NOT NULL,
+  PRIMARY KEY (ID_pedido, ID_producto),
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE stg_pago (
+  ID_cliente INT NOT NULL,
+  id_transaccion VARCHAR(50) NOT NULL,
+  fecha_pago DATE NOT NULL,
+  total NUMERIC(15,2) NOT NULL,
+  PRIMARY KEY (ID_cliente, id_transaccion),
+  fecha_carga DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ==========================================================
+-- 3. PROCESO ETL: CARGA MASIVA (TRUNCATE + INSERT ... SELECT)
+-- ==========================================================
+
+SET FOREIGN_KEY_CHECKS = 0;
+TRUNCATE TABLE stg_pago;
+TRUNCATE TABLE stg_detalle_pedido;
+TRUNCATE TABLE stg_pedido;
+TRUNCATE TABLE stg_producto;
+TRUNCATE TABLE stg_cliente;
+TRUNCATE TABLE stg_empleado;
+TRUNCATE TABLE stg_oficina;
+TRUNCATE TABLE stg_categoria_producto;
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- Inserciones desde la base operacional hacia Staging
+INSERT INTO stg_oficina (ID_oficina, descripcion, ciudad, pais, region)
+SELECT ID_oficina, Descripcion, ciudad, pais, region FROM jardineria.oficina;
+
+INSERT INTO stg_empleado (ID_empleado, nombre_completo, puesto, ID_oficina, ID_jefe)
+SELECT ID_empleado, CONCAT(nombre, ' ', apellido1, IFNULL(CONCAT(' ', apellido2), '')) AS nombre_completo, puesto, ID_oficina, ID_jefe FROM jardineria.empleado;
+
+INSERT INTO stg_categoria_producto (Id_Categoria, desc_categoria)
+SELECT Id_Categoria, Desc_Categoria FROM jardineria.Categoria_producto;
+
+INSERT INTO stg_cliente (ID_cliente, nombre_cliente, ciudad, pais, limite_credito, ID_empleado_rep_ventas)
+SELECT ID_cliente, nombre_cliente, ciudad, pais, limite_credito, ID_empleado_rep_ventas FROM jardineria.cliente;
+
+INSERT INTO stg_producto (ID_producto, nombre, Id_Categoria, cantidad_en_stock, precio_venta)
+SELECT ID_producto, nombre, Categoria, cantidad_en_stock, precio_venta FROM jardineria.producto;
+
+INSERT INTO stg_pedido (ID_pedido, fecha_pedido, fecha_esperada, fecha_entrega, estado, ID_cliente)
+SELECT ID_pedido, fecha_pedido, fecha_esperada, fecha_entrega, estado, ID_cliente FROM jardineria.pedido;
+
+INSERT INTO stg_detalle_pedido (ID_pedido, ID_producto, cantidad, precio_unidad)
+SELECT ID_pedido, ID_producto, cantidad, precio_unidad FROM jardineria.detalle_pedido;
+
+INSERT INTO stg_pago (ID_cliente, id_transaccion, fecha_pago, total)
+SELECT ID_cliente, id_transaccion, fecha_pago, total FROM jardineria.pago;
+
+
+
+-- Registros de Oficinas
+INSERT INTO oficina (Descripcion, ciudad, pais, region, codigo_postal, telefono, linea_direccion1, linea_direccion2) VALUES 
+('BCN-ES','Barcelona','España','Barcelona','08019','+34 93 3561182','Avenida Diagonal, 38','3A escalera Derecha'),
+('BOS-USA','Boston','EEUU','MA','02108','+1 215 837 0825','1550 Court Place','Suite 102'),
+('LON-UK','Londres','Inglaterra','EMEA','EC2N 1HN','+44 20 78772041','52 Old Broad Street','Ground Floor'),
+('MAD-ES','Madrid','España','Madrid','28032','+34 91 7514487','Bulevar Indalecio Prieto, 32',''),
+('PAR-FR','Paris','Francia','EMEA','75017','+33 14 723 4404','29 Rue Jouffroy d''abbans',''),
+('SFC-USA','San Francisco','EEUU','CA','94080','+1 650 219 4782','100 Market Street','Suite 300'),
+('SYD-AU','Sydney','Australia','APAC','NSW 2010','+61 2 9264 2451','5-11 Wentworth Avenue','Floor #2'),
+('TAL-ES','Talavera de la Reina','España','Castilla-LaMancha','45632','+34 925 867231','Francisco Aguirre, 32','5º piso (exterior)'),
+('TOK-JP','Tokyo','Japón','Chiyoda-Ku','102-8578','+81 33 224 5000','4-1 Kioicho','');
+
+-- Registros de Empleados
+INSERT INTO empleado (nombre, apellido1, apellido2, extension, email, ID_oficina, ID_jefe, puesto) VALUES 
+('Marcos','Magaña','Perez','3897','marcos@jardineria.es',8,NULL,'Director General'),
+('Ruben','López','Martinez','2899','rlopez@jardineria.es',8,1,'Subdirector Marketing'),
+('Alberto','Soria','Carrasco','2837','asoria@jardineria.es',8,2,'Subdirector Ventas'),
+('Maria','Solís','Jerez','2847','msolis@jardineria.es',8,2,'Secretaria'),
+('Felipe','Rosas','Marquez','2844','frosas@jardineria.es',8,3,'Representante Ventas'),
+('Juan Carlos','Ortiz','Serrano','2845','cortiz@jardineria.es',8,3,'Representante Ventas'),
+('Carlos','Soria','Jimenez','2444','csoria@jardineria.es',4,3,'Director Oficina'),
+('Mariano','López','Murcia','2442','mlopez@jardineria.es',4,7,'Representante Ventas'),
+('Lucio','Campoamor','Martín','2442','lcampoamor@jardineria.es',4,7,'Representante Ventas'),
+('Hilario','Rodriguez','Huertas','2444','hrodriguez@jardineria.es',4,7,'Representante Ventas'),
+('Emmanuel','Magaña','Perez','2518','manu@jardineria.es',1,3,'Director Oficina'),
+('José Manuel','Martinez','De la Osa','2519','jmmart@hotmail.es',1,11,'Representante Ventas'),
+('David','Palma','Aceituno','2519','dpalma@jardineria.es',1,11,'Representante Ventas'),
+('Oscar','Palma','Aceituno','2519','opalma@jardineria.es',1,11,'Representante Ventas'),
+('Francois','Fignon','','9981','ffignon@gardening.com',5,3,'Director Oficina'),
+('Lionel','Narvaez','','9982','lnarvaez@gardening.com',5,15,'Representante Ventas'),
+('Laurent','Serra','','9982','lserra@gardening.com',5,15,'Representante Ventas'),
+('Michael','Bolton','','7454','mbolton@gardening.com',6,3,'Director Oficina'),
+('Walter Santiago','Sanchez','Lopez','7454','wssanchez@gardening.com',6,18,'Representante Ventas'),
+('Hilary','Washington','','7565','hwashington@gardening.com',2,3,'Director Oficina'),
+('Marcus','Paxton','','7565','mpaxton@gardening.com',2,20,'Representante Ventas'),
+('Lorena','Paxton','','7665','lpaxton@gardening.com',2,20,'Representante Ventas'),
+('Nei','Nishikori','','8734','nnishikori@gardening.com',9,3,'Director Oficina'),
+('Narumi','Riko','','8734','nriko@gardening.com',9,23,'Representante Ventas'),
+('Takuma','Nomura','','8735','tnomura@gardening.com',9,23,'Representante Ventas'),
+('Amy','Johnson','','3321','ajohnson@gardening.com',3,3,'Director Oficina'),
+('Larry','Westfalls','','3322','lwestfalls@gardening.com',3,26,'Representante Ventas'),
+('John','Walton','','3322','jwalton@gardening.com',3,26,'Representante Ventas'),
+('Kevin','Fallmer','','3210','kfalmer@gardening.com',7,3,'Director Oficina'),
+('Julian','Bellinelli','','3211','jbellinelli@gardening.com',7,29,'Representante Ventas'),
+('Mariko','Kishi','','3211','mkishi@gardening.com',7,29,'Representante Ventas');
+
+-- Registros de Categoría de Productos
+INSERT INTO Categoria_producto (Desc_Categoria, descripcion_texto, descripcion_html, imagen) VALUES 
+('Herbaceas','Plantas para jardin decorativas',NULL,NULL),
+('Herramientas','Herramientas para todo tipo de acción',NULL,NULL),
+('Aromáticas','Plantas aromáticas',NULL,NULL),
+('Frutales','Árboles pequeños de producción frutal',NULL,NULL),
+('Ornamentales','Plantas vistosas para la decoración del jardín',NULL,NULL);
+
+-- Registros de Clientes
+INSERT INTO cliente (nombre_cliente, nombre_contacto, apellido_contacto, telefono, fax, linea_direccion1, linea_direccion2, ciudad, region, pais, codigo_postal, ID_empleado_rep_ventas, limite_credito) VALUES 
+('GoldFish Garden','Daniel G','GoldFish','5556901745','5556901746','False Street 52 2 A',NULL,'San Francisco',NULL,'USA','24006',19,3000),
+('Gardening Associates','Anne','Wright','5557410345','5557410346','Wall-e Avenue',NULL,'Miami','Miami','USA','24010',19,6000),
+('Gerudo Valley','Link','Flaute','5552323129','5552323128','Oaks Avenue nº22',NULL,'New York',NULL,'USA','85495',22,12000),
+('Tendo Garden','Akane','Tendo','55591233210','55591233211','Null Street nº69',NULL,'Miami',NULL,'USA','696969',22,600000),
+('Lasas S.A.','Antonio','Lasas','34916540145','34914851312','C/Leganes 15',NULL,'Fuenlabrada','Madrid','Spain','28945',8,154310),
+('Beragua','Jose','Bermejo','654987321','916549872','C/pintor segundo','Getafe','Madrid','Spain','28942',11,20000),
+('Club Golf Puerta del hierro','Paco','Lopez','62456810','919535678','C/sinesio delgado','Madrid','Madrid','Spain','28930',11,40000),
+('Naturagua','Guillermo','Rengifo','689234750','916428956','C/majadahonda','Boadilla','Madrid','Spain','28947',11,32000),
+('DaraDistribuciones','David','Serrano','675598001','916421756','C/azores','Fuenlabrada','Madrid','Spain','28946',11,50000),
+('Madrileña de riegos','Jose','Tacaño','655983045','916689215','C/Lagañas','Fuenlabrada','Madrid','Spain','28943',11,20000),
+('Camunas Jardines S.L.','Pedro','Camunas','34914873241','34914871541','C/Virgenes 45','C/Princesas 2 1ºB','San Lorenzo del Escorial','Madrid','Spain','28145',8,16481),
+('Dardena S.A.','Juan','Rodriguez','34912453217','34912484764','C/Nueva York 74',NULL,'Madrid','Madrid','Spain','28003',8,321000),
+('Jardin de Flores','Javier','Villar','654865643','914538776','C/ Oña 34',NULL,'Madrid','Madrid','Spain','28950',30,40000),
+('Flores Marivi','Maria','Rodriguez','666555444','912458657','C/Leganes24',NULL,'Fuenlabrada','Madrid','Spain','28945',5,1500),
+('Flowers, S.A','Beatriz','Fernandez','698754159','978453216','C/Luis Salquillo4',NULL,'Montornes del valles','Barcelona','Spain','24586',5,3500),
+('Naturajardin','Victoria','Cruz','612343529','916548735','Plaza Magallón 15',NULL,'Madrid','Madrid','Spain','28011',30,5050),
+('Golf S.A.','Luis','Martinez','916458762','912354475','C/Estancado',NULL,'Santa cruz de Tenerife','Islas Canarias','Spain','38297',12,30000),
+('Americh Golf Management SL','Mario','Suarez','964493072','964493063','C/Letardo',NULL,'Barcelona','Cataluña','Spain','12320',12,20000),
+('Aloha','Cristian','Rodrigez','916485852','914489898','C/Roman 3',NULL,'Canarias','Canarias','Spain','35488',12,50000),
+('El Prat','Francisco','Camacho','916882323','916493211','Avenida Tibidabo',NULL,'Barcelona','Cataluña','Spain','12320',12,30000),
+('Sotogrande','Maria','Santillana','915576622','914825645','C/Paseo del Parque',NULL,'Sotogrande','Cadiz','Spain','11310',12,60000),
+('Vivero Humanes','Federico','Gomez','654987690','916040875','C/Miguel Echegaray 54',NULL,'Humanes','Madrid','Spain','28970',30,7430),
+('Fuenla City','Tony','Muñoz Mena','675842139','915483754','C/Callo 52',NULL,'Fuenlabrada','Madrid','Spain','28574',5,4500),
+('Jardines y Mansiones Cactus SL','Eva María','Sánchez','916877445','914477777','Polígono Industrial Maspalomas, Nº52','Móstoles','Madrid','Spain','29874',9,76000),
+('Jardinerías Matías SL','Matías','San Martín','916544147','917897474','C/Francisco Arce, Nº44','Bustarviejo','Madrid','Spain','37845',9,100500),
+('Agrojardin','Benito','Lopez','675432926','916549264','C/Mar Caspio 43',NULL,'Getafe','Madrid','Spain','28904',30,8040),
+('Top Campo','Joseluis','Sanchez','685746512','974315924','C/Ibiza 32',NULL,'Humanes','Madrid','Spain','28574',5,5500),
+('Jardineria Sara','Sara','Marquez','675124537','912475843','C/Lima 1',NULL,'Fuenlabrada','Madrid','Spain','27584',5,7500),
+('Campohermoso','Luis','Jimenez','645925376','916159116','C/Peru 78',NULL,'Fuenlabrada','Madrid','Spain','28945',30,3250),
+('france telecom','Fraçois','Toulou','(33)5120578961','(33)5120578961','6 place d Alleray 15ème',NULL,'Paris',NULL,'France','75010',16,10000),
+('Musée du Louvre','Pierre','Delacroux','(33)0140205050','(33)0140205442','Quai du Louvre',NULL,'Paris',NULL,'France','75058',16,30000),
+('Tutifruti S.A','Jacob','Jones','2 9261-2433','2 9283-1695','level 24, St. Martins Tower.-31 Market St.',NULL,'Sydney','Nueva Gales del Sur','Australia','2000',31,10000),
+('Flores S.L.','Antonio','Romero','654352981','685249700','Avenida España',NULL,'Madrid','Fuenlabrada','Spain','29643',18,6000),
+('The Magic Garden','Richard','Mcain','926523468','9364875882','Lihgting Park',NULL,'London','London','United Kingdom','65930',18,10000),
+('El Jardin Viviente S.L','Justin','Smith','2 8005-7161','2 8005-7162','176 Cumberland Street The rocks',NULL,'Sydney','Nueva Gales del Sur','Australia','2003',31,8000);
+
+-- Registros de Pedidos
+INSERT INTO pedido (fecha_pedido, fecha_esperada, fecha_entrega, estado, comentarios, ID_cliente) VALUES 
+('2006-01-17','2006-01-19','2006-01-19','Entregado','Pagado a plazos',5),
+('2007-10-23','2007-10-28','2007-10-26','Entregado','La entrega llego antes de lo esperado',5),
+('2008-06-20','2008-06-25',NULL,'Rechazado','Limite de credito superado',5),
+('2009-01-20','2009-01-26',NULL,'Pendiente',NULL,5),
+('2008-11-09','2008-11-14','2008-11-14','Entregado','El cliente paga la mitad con tarjeta y la otra mitad con efectivo',1),
+('2008-12-22','2008-12-27','2008-12-28','Entregado','El cliente comprueba la integridad del paquete',1),
+('2009-01-15','2009-01-20',NULL,'Pendiente','Esperando al proveedor',3),
+('2009-01-12','2009-01-14','2009-01-15','Entregado',NULL,7),
+('2009-01-05','2009-01-06','2009-01-07','Entregado',NULL,9);
+
+-- Registros de Productos
+INSERT INTO producto (ID_producto, nombre, Categoria, dimensiones, proveedor, descripcion, cantidad_en_stock, precio_venta, precio_proveedor) VALUES 
+('11679','Sierra de Poda 400MM',2,'0,258','HiperGarden Tools','Sierra para podar árboles',15,14.00,11.00),
+('21636','Pala',2,'0,156','HiperGarden Tools','Pala de acero con cresta de corte',15,14.00,13.00),
+('22225','Rastrillo de Jardín',2,'1,064','HiperGarden Tools','Rastrillo para eliminar piedras y ramas',15,12.00,11.00),
+('30310','Azadón',2,'0,168','HiperGarden Tools','Herramienta fabricada en acero',15,12.00,11.00),
+('AR-001','Ajedrea',3,'15-20','Murcia Seasons','Planta aromática fresca o seca',140,1.00,0.50),
+('AR-002','Lavándula Dentata',3,'15-20','Murcia Seasons','Espliego de jardín decorativo',140,1.00,0.50);
+
+-- Registros de Detalle de Pedidos
+INSERT INTO detalle_pedido (ID_pedido, ID_producto, cantidad, precio_unidad, numero_linea) VALUES 
+(1, '11679', 2, 14.00, 1),
+(1, '21636', 1, 14.00, 2),
+(2, '22225', 3, 12.00, 1),
+(2, '30310', 2, 12.00, 2),
+(5, 'AR-001', 10, 1.00, 1),
+(5, 'AR-002', 5, 1.00, 2),
+(6, '11679', 1, 14.00, 1),
+(8, '21636', 4, 14.00, 1),
+(9, '30310', 5, 12.00, 1);
+
+-- Registros de Pagos
+INSERT INTO pago (ID_cliente, forma_pago, id_transaccion, fecha_pago, total) VALUES 
+(5, 'PayPal', 'PA-001-2006', '2006-01-18', 42.00),
+(5, 'Transferencia', 'PA-002-2007', '2007-10-25', 60.00),
+(1, 'Tarjeta de crédito', 'PA-003-2008', '2008-11-10', 15.00),
+(1, 'Efectivo', 'PA-004-2008', '2008-12-25', 14.00),
+(7, 'Transferencia', 'PA-005-2009', '2009-01-13', 48.00),
+(9, 'PayPal', 'PA-006-2009', '2009-01-06', 60.00);
+
+
+SELECT 'oficina' AS Tabla, COUNT(*) AS Total_Origen, (SELECT COUNT(*) FROM jardineria_staging.stg_oficina) AS Total_Staging FROM jardineria.oficina
+UNION ALL
+SELECT 'empleado', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_empleado) FROM jardineria.empleado
+UNION ALL
+SELECT 'categoria', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_categoria_producto) FROM jardineria.Categoria_producto
+UNION ALL
+SELECT 'cliente', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_cliente) FROM jardineria.cliente
+UNION ALL
+SELECT 'producto', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_producto) FROM jardineria.producto
+UNION ALL
+SELECT 'pedido', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_pedido) FROM jardineria.pedido
+UNION ALL
+SELECT 'detalle_pedido', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_detalle_pedido) FROM jardineria.detalle_pedido
+UNION ALL
+SELECT 'pago', COUNT(*), (SELECT COUNT(*) FROM jardineria_staging.stg_pago) FROM jardineria.pago;
